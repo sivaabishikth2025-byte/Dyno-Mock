@@ -10,7 +10,8 @@ import {
   Mic, 
   Settings, 
   Zap,
-  LogIn
+  LogIn,
+  BookA
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -19,6 +20,7 @@ const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: BarChart3 },
   { href: "/practice", label: "Practice", icon: Code },
   { href: "/interview", label: "Interview", icon: Mic },
+  { href: "/learn", label: "Learn", icon: BookA },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
