@@ -96,7 +96,7 @@ export async function POST(request: Request) {
       evaluatedResults.push({
         problem_id,
         is_correct: isCorrect,
-        evaluation,
+        evaluation: evaluation as Record<string, unknown>,
       });
 
       const weight = i + 1;

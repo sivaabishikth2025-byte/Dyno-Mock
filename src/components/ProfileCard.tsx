@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Trophy, Flame, Target, Code, Zap, Star } from "lucide-react";
 
@@ -547,8 +548,14 @@ export function ProfileCard({ isOpen, onClose }: ProfileCardProps) {
                       <div className="header-section">
                         <div className="avatar-container">
                           <div className="avatar-ring" />
-                          <div className="avatar">
-                            {data.user.name?.charAt(0).toUpperCase() || "D"}
+                          <div className="avatar" style={{ padding: 0, overflow: 'hidden' }}>
+                            <Image 
+                              src="/avatar.png" 
+                              alt="Demo User Avatar" 
+                              width={80} 
+                              height={80}
+                              className="w-full h-full object-cover"
+                            />
                           </div>
                         </div>
                         <div className="user-info">

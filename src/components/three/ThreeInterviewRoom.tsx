@@ -110,7 +110,7 @@ function HintBeacon({ hintReady, onClick }: { hintReady: boolean; onClick: () =>
 
   return (
     <Float speed={1.5} rotationIntensity={0.1} floatIntensity={0.3}>
-      <group position={[0, 1.5, -0.5]} onClick={onClick} style={{ cursor: hintReady ? "pointer" : "default" } as React.CSSProperties}>
+      <group position={[0, 1.5, -0.5]} onClick={onClick}>
         {hintReady && (
           <mesh ref={pulseRef}>
             <sphereGeometry args={[0.4, 32, 32]} />

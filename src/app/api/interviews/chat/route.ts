@@ -2,11 +2,12 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import OpenAI from "openai";
 
-const QWEN_API_KEY = process.env.QWEN_API_KEY || process.env.DASHSCOPE_API_KEY || "placeholder";
+const QWEN_API_KEY = process.env.QWEN_API_KEY || process.env.DASHSCOPE_API_KEY || process.env.OPENROUTER_API_KEY || "placeholder";
 const QWEN_BASE_URL = process.env.QWEN_BASE_URL || "https://openrouter.ai/api/v1";
 const QWEN3_TEXT_MODEL = process.env.QWEN3_TEXT_MODEL || "qwen/qwen3-235b-a22b:free";
 
 function createQwenClient(): OpenAI {
+  // OpenRouter uses standard OpenAI API format
   return new OpenAI({
     apiKey: QWEN_API_KEY,
     baseURL: QWEN_BASE_URL,
@@ -52,20 +53,28 @@ export async function POST(request: Request) {
     });
 
     // Analyze conversation state
-    const messageCount = transcript.filter(t => t.speaker === "User").length;
-    const hasDiscussedApproach = transcript.some(t => 
+    const messageCount = transcript.filter((t: { speaker: string }) => t.speaker === "User").length;
+    const hasDiscussedApproach = transcript.some((t: { text: string }) => 
       t.text.toLowerCase().includes("approach") || 
       t.text.toLowerCase().includes("solution") ||
       t.text.toLowerCase().includes("algorithm")
     );
     
-    // Determine current phase of interview
-    let currentPhase = questionPhase || "discussion";
-    if (messageCount <= 2) {
-      currentPhase = "introduction";
-    } else if (messageCount <= 5 && !hasDiscussedApproach) {
-      currentPhase = "reasoning";
-    } else {
+    // Determine current phase of interview - respect frontend phase but also check conversation state
+    let currentPhase: "introduction" | "reasoning" | "coding" | "feedback" = 
+      (questionPhase as "introduction" | "reasoning" | "coding" | "feedback") || "introduction";
+    
+    // Only auto-detect phase if frontend didn't provide a valid phase or if we need to transition
+    if (!questionPhase || questionPhase === "introduction") {
+      if (messageCount <= 2) {
+        currentPhase = "introduction";
+      } else if (messageCount <= 5 && !hasDiscussedApproach) {
+        currentPhase = "reasoning";
+      } else if (hasDiscussedApproach) {
+        currentPhase = "coding";
+      }
+    } else if (questionPhase === "reasoning" && hasDiscussedApproach && messageCount > 3) {
+      // Transition from reasoning to coding if they've discussed approach
       currentPhase = "coding";
     }
 
@@ -95,6 +104,7 @@ export async function POST(request: Request) {
       response: aiResponse.message,
       questionType: aiResponse.questionType,
       shouldPromptCode: aiResponse.shouldPromptCode,
+      currentPhase: currentPhase,
       transcript,
     });
   } catch (error) {
@@ -124,6 +134,7 @@ async function generateSmartResponse(
   const isDescribingApproach = /i think|my approach|i would|here's|let me|so basically|the idea is|we can|we could|first|then/i.test(userMessage);
   const isReadyToCode = /ready|let me code|i'll write|start coding|implement|code it|write the code/i.test(userMessage);
   const isAskingForHint = /hint|help|stuck|clue|guidance/i.test(userMessage);
+  const isUncertain = /i don't know|i dont know|not sure|unsure|no idea|confused|don't understand|dunno/i.test(userMessage);
 
   const systemPrompt = `You are an expert technical interviewer conducting a mock coding interview. The interview has different phases:
 
@@ -164,6 +175,25 @@ ${problem.statement}
 HINTS (use when candidate is stuck):
 ${(problem.hints || []).map((h: string, i: number) => `${i + 1}. ${h}`).join("\n")}`;
 
+  // Check if API key is configured
+  console.log("API Key Check:", {
+    hasQWEN: !!process.env.QWEN_API_KEY,
+    hasOPENROUTER: !!process.env.OPENROUTER_API_KEY,
+    hasDASHSCOPE: !!process.env.DASHSCOPE_API_KEY,
+    QWEN_API_KEY: QWEN_API_KEY ? `${QWEN_API_KEY.substring(0, 10)}...` : "missing",
+    QWEN_BASE_URL,
+    QWEN3_TEXT_MODEL,
+  });
+  
+  if (QWEN_API_KEY === "placeholder" || !QWEN_API_KEY) {
+    console.error("QWEN_API_KEY not configured. Please set OPENROUTER_API_KEY in .env.local");
+    return {
+      message: "I apologize, but the AI service is not configured. Please set OPENROUTER_API_KEY in your .env.local file to enable AI responses.",
+      questionType: "reasoning",
+      shouldPromptCode: false,
+    };
+  }
+
   try {
     const response = await qwen.chat.completions.create({
       model: QWEN3_TEXT_MODEL,
@@ -178,8 +208,9 @@ CANDIDATE'S MESSAGE: "${userMessage}"
 
 ${isAskingQuestion ? "[CONTEXT: Candidate is asking a question - provide a helpful answer]" : ""}
 ${isDescribingApproach ? "[CONTEXT: Candidate is explaining their approach - give constructive feedback]" : ""}
-${isReadyToCode ? "[CONTEXT: Candidate wants to code - direct them to the code editor]" : ""}
+${isReadyToCode && !isUncertain ? "[CONTEXT: Candidate wants to code - direct them to the code editor]" : ""}
 ${isAskingForHint ? "[CONTEXT: Candidate needs a hint - provide one from the hints list]" : ""}
+${isUncertain ? "[CONTEXT: Candidate is uncertain or doesn't know - stay in REASONING phase, help them think through the problem step by step, ask guiding questions, DO NOT transition to coding yet]" : ""}
 
 Respond appropriately for the ${phase} phase:`
         }
@@ -192,13 +223,28 @@ Respond appropriately for the ${phase} phase:`
     // Clean up thinking tags
     content = content.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
 
-    // Determine question type and if we should prompt for code
-    let questionType: "reasoning" | "coding" | "feedback" = "reasoning";
+    // Determine question type and if we should prompt for code based on phase
+    let questionType: "reasoning" | "coding" | "feedback" = 
+      phase === "introduction" ? "reasoning" :
+      phase === "reasoning" ? "reasoning" :
+      phase === "coding" ? "coding" :
+      phase === "feedback" ? "feedback" : "reasoning";
     let shouldPromptCode = false;
 
-    if (phase === "coding" || isReadyToCode || content.toLowerCase().includes("code editor") || content.toLowerCase().includes("implement")) {
+    // If user is uncertain or asking for help, stay in reasoning phase
+    if (isUncertain || isAskingQuestion || isAskingForHint) {
+      questionType = "reasoning";
+      shouldPromptCode = false;
+      // Override content to be more helpful in reasoning phase
+      if (isUncertain && !content.toLowerCase().includes("think") && !content.toLowerCase().includes("approach")) {
+        content = "That's okay! Let's break this down together. What do you notice about the problem? What data structures or techniques come to mind when you see this type of problem?";
+      }
+    } else if (phase === "coding" || (isReadyToCode && !isUncertain) || (content.toLowerCase().includes("code editor") && !isUncertain) || (content.toLowerCase().includes("implement") && !isUncertain)) {
       questionType = "coding";
       shouldPromptCode = true;
+    } else if (phase === "introduction") {
+      // Introduction phase should ask reasoning questions
+      questionType = "reasoning";
     }
 
     if (!content) {
@@ -212,10 +258,29 @@ Respond appropriately for the ${phase} phase:`
       questionType,
       shouldPromptCode,
     };
-  } catch (error) {
+  } catch (error: any) {
     console.error("AI response error:", error);
+    console.error("Error details:", {
+      message: error?.message,
+      status: error?.status,
+      code: error?.code,
+      apiKey: QWEN_API_KEY ? `${QWEN_API_KEY.substring(0, 10)}...` : "missing",
+      baseURL: QWEN_BASE_URL,
+      model: QWEN3_TEXT_MODEL,
+    });
+    
+    // Provide more helpful error message
+    let errorMessage = "I see. Let's continue working through this problem together.";
+    if (error?.status === 401 || error?.code === "invalid_api_key") {
+      errorMessage = "I apologize, but there's an issue with the API configuration. Please check that OPENROUTER_API_KEY is set correctly in your .env.local file.";
+    } else if (error?.status === 429) {
+      errorMessage = "The AI service is currently rate-limited. Please try again in a moment.";
+    } else if (error?.message) {
+      errorMessage = `I'm having trouble connecting to the AI service: ${error.message}. Please check your API configuration.`;
+    }
+    
     return {
-      message: "I see. Let's continue working through this problem together.",
+      message: errorMessage,
       questionType: "reasoning",
       shouldPromptCode: false,
     };

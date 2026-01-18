@@ -30,12 +30,36 @@ export async function POST(request: Request) {
     const problem = interview.problems;
 
     // Evaluate the code
-    const evaluation = await evaluateCode(
-      code,
-      problem.statement,
-      problem.solution_approach || "",
-      language
-    );
+    let evaluation;
+    try {
+      evaluation = await evaluateCode(
+        code,
+        problem.statement,
+        problem.solution_approach || "",
+        language
+      );
+    } catch (error: any) {
+      console.error("Evaluation failed:", error);
+      // Return a helpful error response instead of crashing
+      return NextResponse.json(
+        { 
+          error: "Failed to evaluate code",
+          message: error?.message || "Evaluation service error",
+          evaluation: {
+            isCorrect: false,
+            correctnessScore: 0,
+            timeComplexity: "Unknown",
+            spaceComplexity: "Unknown",
+            codeQuality: 0,
+            suggestions: ["Please check your API configuration and try again"],
+            explanation: error?.message || "Evaluation service temporarily unavailable",
+            edgeCasesHandled: [],
+            edgeCasesMissed: [],
+          }
+        },
+        { status: 500 }
+      );
+    }
 
     // Generate detailed feedback message
     let feedbackMessage = "";
@@ -108,13 +132,37 @@ export async function POST(request: Request) {
       feedback: feedbackMessage,
       passed: evaluation.isCorrect && evaluation.correctnessScore >= 70,
     });
-  } catch (error) {
+  } catch (error: any) {
     console.error("Code evaluation error:", error);
+    console.error("Error details:", {
+      message: error?.message,
+      stack: error?.stack,
+    });
+    
+    // Return a proper error response with evaluation structure
     return NextResponse.json(
-      { error: "Failed to evaluate code" },
+      { 
+        error: "Failed to evaluate code",
+        message: error?.message || "Evaluation service error",
+        evaluation: {
+          isCorrect: false,
+          correctnessScore: 0,
+          timeComplexity: "Unknown",
+          spaceComplexity: "Unknown",
+          codeQuality: 0,
+          suggestions: ["Please check your API configuration and try again"],
+          explanation: error?.message || "Evaluation service temporarily unavailable",
+          edgeCasesHandled: [],
+          edgeCasesMissed: [],
+        },
+        feedback: `I apologize, but I'm having trouble evaluating your code right now. ${error?.message || "Please try again in a moment."}`,
+        passed: false,
+      },
       { status: 500 }
     );
   }
 }
+
+
 
 

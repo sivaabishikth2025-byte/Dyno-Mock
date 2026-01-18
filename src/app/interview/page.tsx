@@ -46,11 +46,6 @@ const BrowserVoice = dynamic(
   { ssr: false }
 );
 
-const LiveKitVoice = dynamic(
-  () => import("@/components/LiveKitVoice").then((mod) => mod.LiveKitVoice),
-  { ssr: false }
-);
-
 type TranscriptMessage = {
   time: string;
   speaker: string;
@@ -87,8 +82,6 @@ export default function InterviewPage() {
   const [isEnding, setIsEnding] = useState(false);
   const [textInput, setTextInput] = useState("");
   const [isSendingMessage, setIsSendingMessage] = useState(false);
-  const [useLiveKit, setUseLiveKit] = useState(false);
-  const [livekitError, setLivekitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionResult, setSubmissionResult] = useState<{
     passed: boolean;
@@ -161,32 +154,20 @@ export default function InterviewPage() {
             const lastAI = data.transcript.filter((t: TranscriptMessage) => t.speaker === "AI").pop();
             if (lastAI) {
               setLastAIResponse(lastAI.text);
+              // Set initial phase based on transcript
+              if (lastAI.questionType === "reasoning") {
+                setQuestionPhase("reasoning");
+                setCurrentQuestionType("reasoning");
+              } else if (lastAI.questionType === "coding") {
+                setQuestionPhase("coding");
+                setCurrentQuestionType("coding");
+              }
             }
           }
         }
 
-        // Now check LiveKit availability with the interview ID
-        const livekitRes = await fetch("/api/livekit/token", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ 
-            roomName: `interview-${newInterviewId || Date.now()}`,
-            interviewId: newInterviewId
-          }),
-        });
-        const livekitData = await livekitRes.json();
-        
-        if (livekitData.fallbackMode) {
-          setUseLiveKit(false);
-          setLivekitError(livekitData.message || "Voice mode unavailable - using browser voice");
-        } else {
-          setUseLiveKit(true);
-          // When using LiveKit with AI agent, we don't need the initial transcript
-          // The agent will greet the user via voice
-        }
       } catch (err) {
         console.error("Failed to start interview:", err);
-        setUseLiveKit(false);
       } finally {
         setIsLoading(false);
         startTimeRef.current = Date.now();
@@ -284,9 +265,18 @@ export default function InterviewPage() {
         if (data.questionType) {
           setCurrentQuestionType(data.questionType);
         }
+        
+        // Update phase based on backend's determination
+        if (data.currentPhase) {
+          setQuestionPhase(data.currentPhase);
+        }
+        
         if (data.shouldPromptCode) {
           setShouldShowCodePrompt(true);
           setQuestionPhase("coding");
+        } else if (data.currentPhase === "reasoning") {
+          // Ensure we're in reasoning phase if backend says so
+          setQuestionPhase("reasoning");
         }
         
         // Trigger TTS for the AI response
@@ -413,8 +403,9 @@ export default function InterviewPage() {
         }),
       });
       
+      const data = await res.json();
+      
       if (res.ok) {
-        const data = await res.json();
         const passed = data.passed;
         
         // Track questions attempted
@@ -428,20 +419,28 @@ export default function InterviewPage() {
           setCorrectAnswers(newCorrectAnswers);
         }
         
-        // Store detailed evaluation
+        // Store detailed evaluation (handle both success and error responses)
+        const evaluation = data.evaluation || {
+          isCorrect: false,
+          correctnessScore: 0,
+          timeComplexity: "Unknown",
+          spaceComplexity: "Unknown",
+          suggestions: data.suggestions || [],
+        };
+        
         setCodeEvaluation({
-          passed: data.passed,
-          score: data.evaluation.correctnessScore,
-          feedback: data.feedback,
-          suggestions: data.evaluation.suggestions || [],
-          timeComplexity: data.evaluation.timeComplexity || "Unknown",
-          spaceComplexity: data.evaluation.spaceComplexity || "Unknown",
+          passed: data.passed || false,
+          score: evaluation.correctnessScore || 0,
+          feedback: data.feedback || data.message || "Evaluation completed",
+          suggestions: evaluation.suggestions || [],
+          timeComplexity: evaluation.timeComplexity || "Unknown",
+          spaceComplexity: evaluation.spaceComplexity || "Unknown",
         });
         
         setSubmissionResult({
-          passed,
-          score: data.evaluation.correctnessScore,
-          message: data.feedback,
+          passed: data.passed || false,
+          score: evaluation.correctnessScore || 0,
+          message: data.feedback || data.message || "Evaluation completed",
         });
         
         // Check if user has passed the interview (3 correct answers)
@@ -629,13 +628,6 @@ export default function InterviewPage() {
                 </span>
               </div>
               
-              {!useLiveKit && (
-                <div className="px-3 py-1 rounded-full bg-amber-500/20 text-amber-400 text-xs flex items-center gap-1">
-                  <AlertCircle className="w-3 h-3" />
-                  Text Mode
-                </div>
-              )}
-              
               {interview.hintReady && (
                 <motion.button
                   whileHover={{ scale: 1.05 }}
@@ -759,19 +751,6 @@ export default function InterviewPage() {
                 ))}
                 <div ref={transcriptEndRef} />
               </div>
-
-              {/* Voice Controls */}
-              {interviewId && (
-                <div className="py-4 border-t border-white/10">
-                  <BrowserVoice
-                    interviewId={interviewId}
-                    onTranscript={handleVoiceTranscript}
-                    onStatusChange={handleVoiceStatusChange}
-                    onSendMessage={sendMessage}
-                    lastAIResponse={lastAIResponse}
-                  />
-                </div>
-              )}
 
               {/* Text Input */}
               <div className="flex gap-2">
@@ -993,21 +972,13 @@ export default function InterviewPage() {
 
           {interviewId && (
             <div className="flex justify-center mt-4">
-              {useLiveKit ? (
-                <LiveKitVoice
-                  interviewId={interviewId}
-                  onTranscript={handleVoiceTranscript}
-                  onStatusChange={handleVoiceStatusChange}
-                />
-              ) : (
-                <BrowserVoice
-                  interviewId={interviewId}
-                  onTranscript={handleVoiceTranscript}
-                  onStatusChange={handleVoiceStatusChange}
-                  onSendMessage={sendMessage}
-                  lastAIResponse={lastAIResponse}
-                />
-              )}
+              <BrowserVoice
+                interviewId={interviewId}
+                onTranscript={handleVoiceTranscript}
+                onStatusChange={handleVoiceStatusChange}
+                onSendMessage={sendMessage}
+                lastAIResponse={lastAIResponse}
+              />
             </div>
           )}
         </div>

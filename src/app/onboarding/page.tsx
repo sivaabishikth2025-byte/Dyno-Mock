@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -217,10 +218,16 @@ export default function OnboardingPage() {
         {/* Header */}
         <header className="p-6">
           <div className="flex items-center gap-2">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-violet-500 to-cyan-500 flex items-center justify-center">
-              <Sparkles className="w-6 h-6 text-white" />
+            <div className="w-10 h-10 rounded-xl overflow-hidden">
+              <Image
+                src="/logo.png"
+                alt="DynoMock Logo"
+                width={40}
+                height={40}
+                className="w-full h-full object-cover"
+              />
             </div>
-            <span className="text-xl font-bold">Dyno Mock</span>
+            <span className="text-xl font-bold">DynoMock</span>
           </div>
         </header>
 

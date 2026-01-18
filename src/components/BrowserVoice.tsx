@@ -13,10 +13,49 @@ interface BrowserVoiceProps {
   lastAIResponse?: string;
 }
 
+interface SpeechRecognition extends EventTarget {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  start(): void;
+  stop(): void;
+  onresult: ((event: SpeechRecognitionEvent) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEvent) => void) | null;
+  onend: (() => void) | null;
+}
+
+interface SpeechRecognitionEvent {
+  resultIndex: number;
+  results: SpeechRecognitionResultList;
+}
+
+interface SpeechRecognitionResultList {
+  length: number;
+  [index: number]: SpeechRecognitionResult;
+}
+
+interface SpeechRecognitionResult {
+  [index: number]: SpeechRecognitionAlternative;
+  isFinal: boolean;
+}
+
+interface SpeechRecognitionAlternative {
+  transcript: string;
+  confidence: number;
+}
+
+interface SpeechRecognitionErrorEvent extends Event {
+  error: string;
+}
+
 declare global {
   interface Window {
-    SpeechRecognition: typeof SpeechRecognition;
-    webkitSpeechRecognition: typeof SpeechRecognition;
+    SpeechRecognition: {
+      new (): SpeechRecognition;
+    };
+    webkitSpeechRecognition: {
+      new (): SpeechRecognition;
+    };
   }
 }
 
@@ -31,6 +70,8 @@ export function BrowserVoice({
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [interimText, setInterimText] = useState("");
   const [audioLevel, setAudioLevel] = useState(0);
+  const [permissionDenied, setPermissionDenied] = useState(false);
+  const [permissionError, setPermissionError] = useState<string | null>(null);
   
   const recognitionRef = useRef<SpeechRecognition | null>(null);
   const synthRef = useRef<SpeechSynthesis | null>(null);
@@ -40,6 +81,7 @@ export function BrowserVoice({
   const animationRef = useRef<number | null>(null);
   const isListeningRef = useRef(false);
   const lastAIResponseRef = useRef<string | undefined>(undefined);
+  const lastFinalRef = useRef<{ text: string; time: number } | null>(null);
 
   // Keep refs in sync with state
   useEffect(() => {
@@ -53,80 +95,6 @@ export function BrowserVoice({
       speak(lastAIResponse);
     }
   }, [lastAIResponse]);
-
-  // Initialize speech recognition
-  useEffect(() => {
-    const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
-    
-    if (!SpeechRecognitionAPI) {
-      setIsSupported(false);
-      return;
-    }
-
-    const recognition = new SpeechRecognitionAPI();
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.lang = "en-US";
-
-    recognition.onresult = (event) => {
-      let finalTranscript = "";
-      let interimTranscript = "";
-
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const transcript = event.results[i][0].transcript;
-        if (event.results[i].isFinal) {
-          finalTranscript += transcript;
-        } else {
-          interimTranscript += transcript;
-        }
-      }
-
-      setInterimText(interimTranscript);
-
-      if (finalTranscript) {
-        setInterimText("");
-        onSendMessage(finalTranscript.trim());
-      }
-    };
-
-    recognition.onerror = (event) => {
-      // "no-speech" and "aborted" are normal - don't log them
-      if (event.error !== "no-speech" && event.error !== "aborted") {
-        console.error("Speech recognition error:", event.error);
-        setIsListening(false);
-        onStatusChange("idle");
-      }
-    };
-
-    recognition.onend = () => {
-      // Use ref to get current state value
-      if (isListeningRef.current) {
-        try {
-          recognition.start();
-        } catch (e) {
-          console.error("Failed to restart recognition:", e);
-          setIsListening(false);
-          onStatusChange("idle");
-        }
-      }
-    };
-
-    recognitionRef.current = recognition;
-    synthRef.current = window.speechSynthesis;
-
-    return () => {
-      recognition.stop();
-      if (animationRef.current) {
-        cancelAnimationFrame(animationRef.current);
-      }
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach(track => track.stop());
-      }
-      if (synthRef.current) {
-        synthRef.current.cancel();
-      }
-    };
-  }, [onStatusChange, onSendMessage]);
 
   const startAudioVisualization = useCallback(async () => {
     try {
@@ -171,6 +139,102 @@ export function BrowserVoice({
     setAudioLevel(0);
   }, []);
 
+  // Initialize speech recognition
+  useEffect(() => {
+    const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+    
+    if (!SpeechRecognitionAPI) {
+      setIsSupported(false);
+      return;
+    }
+
+    const recognition = new SpeechRecognitionAPI();
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.lang = "en-US";
+
+    recognition.onresult = (event: SpeechRecognitionEvent) => {
+      let finalTranscript = "";
+      let interimTranscript = "";
+
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const transcript = event.results[i][0].transcript;
+        if (event.results[i].isFinal) {
+          finalTranscript += transcript;
+        } else {
+          interimTranscript += transcript;
+        }
+      }
+
+      setInterimText(interimTranscript);
+
+      if (finalTranscript) {
+        setInterimText("");
+        const text = finalTranscript.trim();
+        const now = Date.now();
+        const lastFinal = lastFinalRef.current;
+        // De-dupe repeated finals fired back-to-back
+        if (lastFinal && lastFinal.text === text && now - lastFinal.time < 1500) {
+          return;
+        }
+        lastFinalRef.current = { text, time: now };
+        onSendMessage(text);
+        // Stop after a final transcript (push-to-talk)
+        if (recognitionRef.current) {
+          try {
+            recognitionRef.current.stop();
+          } catch (e) {
+            console.error("Error stopping recognition after final:", e);
+          }
+        }
+      }
+    };
+
+    recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
+      // Handle permission denied
+      if (event.error === "not-allowed") {
+        console.error("Microphone permission denied");
+        setPermissionDenied(true);
+        setPermissionError("Microphone access denied. Please allow microphone access in your browser settings.");
+        setIsListening(false);
+        onStatusChange("idle");
+        return;
+      }
+      
+      // "no-speech" and "aborted" are normal - don't log them
+      if (event.error !== "no-speech" && event.error !== "aborted") {
+        console.error("Speech recognition error:", event.error);
+        setIsListening(false);
+        onStatusChange("idle");
+      }
+    };
+
+    recognition.onend = () => {
+      // Stop listening when recognition ends (push-to-talk)
+      if (isListeningRef.current) {
+        setIsListening(false);
+        onStatusChange("idle");
+        stopAudioVisualization();
+      }
+    };
+
+    recognitionRef.current = recognition;
+    synthRef.current = window.speechSynthesis;
+
+    return () => {
+      recognition.stop();
+      if (animationRef.current) {
+        cancelAnimationFrame(animationRef.current);
+      }
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach(track => track.stop());
+      }
+      if (synthRef.current) {
+        synthRef.current.cancel();
+      }
+    };
+  }, [onStatusChange, onSendMessage, stopAudioVisualization]);
+
   const speak = useCallback((text: string) => {
     if (!synthRef.current || !text) return;
 
@@ -178,20 +242,55 @@ export function BrowserVoice({
     synthRef.current.cancel();
 
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.rate = 1;
-    utterance.pitch = 1;
+    
+    // Confident, professional female voice settings
+    utterance.rate = 0.95; // Slightly slower for a deliberate, confident pace
+    utterance.pitch = 0.9; // Slightly lower pitch for a sophisticated tone
     utterance.volume = 1;
 
-    // Try to get a natural-sounding voice
+    // Prioritize premium female voices for a professional business woman sound
     const voices = synthRef.current.getVoices();
-    const preferredVoice = voices.find(v => 
-      v.name.includes("Google") || 
-      v.name.includes("Samantha") || 
-      v.name.includes("Daniel") ||
-      v.lang.startsWith("en")
+    
+    // Priority list of female voices (best to fallback)
+    const femaleVoiceNames = [
+      "Google UK English Female",
+      "Google US English Female", 
+      "Microsoft Zira",
+      "Microsoft Aria",
+      "Samantha",
+      "Karen",
+      "Moira",
+      "Tessa",
+      "Fiona",
+      "Victoria",
+      "Serena",
+      "Kate",
+    ];
+    
+    // Find the best available female voice
+    let selectedVoice = voices.find(v => 
+      femaleVoiceNames.some(name => v.name.includes(name))
     );
-    if (preferredVoice) {
-      utterance.voice = preferredVoice;
+    
+    // Fallback: any English female voice
+    if (!selectedVoice) {
+      selectedVoice = voices.find(v => 
+        v.lang.startsWith("en") && 
+        (v.name.toLowerCase().includes("female") || 
+         v.name.includes("Zira") ||
+         v.name.includes("Samantha") ||
+         v.name.includes("Karen"))
+      );
+    }
+    
+    // Final fallback: any English voice
+    if (!selectedVoice) {
+      selectedVoice = voices.find(v => v.lang.startsWith("en"));
+    }
+    
+    if (selectedVoice) {
+      utterance.voice = selectedVoice;
+      console.log("Using voice:", selectedVoice.name);
     }
 
     utterance.onstart = () => {
@@ -235,28 +334,64 @@ export function BrowserVoice({
   }, [onStatusChange]);
 
   const toggleListening = useCallback(async () => {
-    if (!recognitionRef.current) return;
+    if (!recognitionRef.current) {
+      console.error("Speech recognition not initialized");
+      setPermissionError("Voice recognition not available. Please use Chrome or Edge.");
+      return;
+    }
 
     if (isListening) {
-      recognitionRef.current.stop();
+      // Stop listening
+      try {
+        isListeningRef.current = false;
+        recognitionRef.current.stop();
+      } catch (e) {
+        console.error("Error stopping recognition:", e);
+      }
       setIsListening(false);
       setInterimText("");
       onStatusChange("idle");
       stopAudioVisualization();
     } else {
+      // Start listening
       try {
+        // Clear any previous permission error
+        setPermissionError(null);
+        setPermissionDenied(false);
+        
         // Cancel any ongoing speech first
         if (synthRef.current) {
           synthRef.current.cancel();
           setIsSpeaking(false);
         }
         
-        await recognitionRef.current.start();
+        // Start speech recognition - it will request mic permission if needed
+        recognitionRef.current.start();
         setIsListening(true);
         onStatusChange("listening");
+        
+        // Start audio visualization (this also requests mic permission)
         startAudioVisualization();
-      } catch (err) {
+        
+        console.log("Voice recognition started");
+      } catch (err: unknown) {
         console.error("Failed to start recognition:", err);
+        
+        // Check if it's a permission error
+        if (err instanceof Error) {
+          if (err.name === "NotAllowedError" || err.message.includes("not-allowed")) {
+            setPermissionDenied(true);
+            setPermissionError("Microphone access denied. Please click the lock icon in your browser's address bar and allow microphone access.");
+          } else if (err.message.includes("already started")) {
+            // Recognition already running, that's fine
+            setIsListening(true);
+            onStatusChange("listening");
+          } else {
+            setPermissionError("Failed to start voice recognition: " + err.message);
+          }
+        } else {
+          setPermissionError("Failed to start voice recognition. Please try again.");
+        }
       }
     }
   }, [isListening, onStatusChange, startAudioVisualization, stopAudioVisualization]);
@@ -269,6 +404,31 @@ export function BrowserVoice({
         </div>
         <p className="text-sm text-amber-400">Voice not supported</p>
         <p className="text-xs text-muted-foreground">Use Chrome or Edge for voice</p>
+      </div>
+    );
+  }
+
+  if (permissionDenied) {
+    return (
+      <div className="flex flex-col items-center gap-3 max-w-xs">
+        <div className="w-16 h-16 rounded-full bg-red-500/20 flex items-center justify-center">
+          <MicOff className="w-7 h-7 text-red-400" />
+        </div>
+        <p className="text-sm text-red-400 text-center">Microphone Access Denied</p>
+        <p className="text-xs text-muted-foreground text-center">
+          {permissionError || "Please allow microphone access in your browser settings."}
+        </p>
+        <motion.button
+          whileHover={{ scale: 1.05 }}
+          whileTap={{ scale: 0.95 }}
+          onClick={() => {
+            setPermissionDenied(false);
+            setPermissionError(null);
+          }}
+          className="px-4 py-2 text-sm rounded-lg bg-violet-500/20 hover:bg-violet-500/30 text-violet-400 transition-colors"
+        >
+          Try Again
+        </motion.button>
       </div>
     );
   }
@@ -348,6 +508,10 @@ export function BrowserVoice({
       <p className="text-xs text-muted-foreground">
         {isSpeaking ? "AI speaking..." : isListening ? "Listening... (click to stop)" : "Click to speak"}
       </p>
+
+      {permissionError && !permissionDenied && (
+        <p className="text-xs text-amber-400 text-center max-w-[200px]">{permissionError}</p>
+      )}
       
       {interimText && (
         <motion.p

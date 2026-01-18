@@ -1,9 +1,10 @@
 import OpenAI from "openai";
 
-const QWEN_API_KEY = process.env.QWEN_API_KEY || process.env.DASHSCOPE_API_KEY || "placeholder";
+const QWEN_API_KEY = process.env.QWEN_API_KEY || process.env.DASHSCOPE_API_KEY || process.env.OPENROUTER_API_KEY || "placeholder";
 const QWEN_BASE_URL = process.env.QWEN_BASE_URL || "https://openrouter.ai/api/v1";
 
 function createQwenClient(): OpenAI {
+  // OpenRouter uses standard OpenAI API format
   return new OpenAI({
     apiKey: QWEN_API_KEY,
     baseURL: QWEN_BASE_URL,
@@ -96,7 +97,15 @@ export async function evaluateCode(
   solutionApproach: string,
   language: string = "javascript"
 ): Promise<CodeEvaluation> {
+  // Check if API key is configured
+  if (QWEN_API_KEY === "placeholder" || !QWEN_API_KEY) {
+    console.error("QWEN_API_KEY not configured for code evaluation");
+    throw new Error("API key not configured");
+  }
+
   try {
+    console.log("Evaluating code:", { language, codeLength: code.length, model: QWEN3_CODER_MODEL });
+    
     const response = await getQwenClient().chat.completions.create({
       model: QWEN3_CODER_MODEL,
       messages: [
@@ -150,7 +159,10 @@ Then respond with ONLY a JSON object (no other text, no markdown):
     });
 
     const content = response.choices[0].message.content || "{}";
+    console.log("Raw evaluation response:", content.substring(0, 200));
+    
     const result = extractJSON(content);
+    console.log("Parsed evaluation result:", result);
     
     return {
       isCorrect: Boolean(result.isCorrect),
@@ -163,19 +175,19 @@ Then respond with ONLY a JSON object (no other text, no markdown):
       edgeCasesHandled: Array.isArray(result.edgeCasesHandled) ? result.edgeCasesHandled as string[] : [],
       edgeCasesMissed: Array.isArray(result.edgeCasesMissed) ? result.edgeCasesMissed as string[] : [],
     };
-  } catch (error) {
+  } catch (error: any) {
     console.error("Qwen3 Coder evaluation error:", error);
-    return {
-      isCorrect: false,
-      correctnessScore: 0,
-      timeComplexity: "Unknown",
-      spaceComplexity: "Unknown",
-      codeQuality: 0,
-      suggestions: ["Unable to evaluate code - please try again"],
-      explanation: "Evaluation service temporarily unavailable",
-      edgeCasesHandled: [],
-      edgeCasesMissed: [],
-    };
+    console.error("Error details:", {
+      message: error?.message,
+      status: error?.status,
+      code: error?.code,
+      apiKey: QWEN_API_KEY ? `${QWEN_API_KEY.substring(0, 10)}...` : "missing",
+      baseURL: QWEN_BASE_URL,
+      model: QWEN3_CODER_MODEL,
+    });
+    
+    // Re-throw the error so the calling code can handle it properly
+    throw new Error(`Code evaluation failed: ${error?.message || "Unknown error"}`);
   }
 }
 

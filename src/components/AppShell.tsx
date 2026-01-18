@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
 import { 
@@ -9,8 +10,6 @@ import {
   Code, 
   Mic, 
   Settings, 
-  Zap,
-  LogIn,
   BookA
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -33,10 +32,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center justify-between h-16">
             {/* Logo */}
             <Link href="/" className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-violet-500 to-cyan-500 flex items-center justify-center">
-                <Zap className="w-5 h-5 text-white" />
+              <div className="w-10 h-10 rounded-lg overflow-hidden">
+                <Image 
+                  src="/logo.png" 
+                  alt="DynoMock Logo" 
+                  width={40} 
+                  height={40}
+                  className="w-full h-full object-cover"
+                />
               </div>
-              <span className="text-xl font-bold gradient-text">Dyno Mock</span>
+              <span className="text-xl font-bold gradient-text">DynoMock</span>
             </Link>
 
             {/* Center Navigation */}
@@ -73,25 +78,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <Settings className="w-5 h-5" />
                 </motion.div>
               </Link>
-              
-              <Link href="/login">
+              <Link href="/dashboard">
                 <motion.div
                   whileHover={{ scale: 1.02 }}
-                  className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white/70 hover:text-white transition-colors"
+                  className="flex items-center gap-3 px-3 py-2 rounded-full bg-white/5 hover:bg-white/10 transition-colors"
                 >
-                  <LogIn className="w-4 h-4" />
-                  Sign In
+                  <div className="w-8 h-8 rounded-full overflow-hidden border border-white/10">
+                    <Image
+                      src="/avatar.png"
+                      alt="Demo user avatar"
+                      width={32}
+                      height={32}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="hidden sm:flex flex-col leading-tight">
+                    <span className="text-sm font-medium text-white/90">Demo User</span>
+                    <span className="text-[10px] text-white/50">View profile</span>
+                  </div>
                 </motion.div>
-              </Link>
-              
-              <Link href="/signup">
-                <motion.button
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
-                  className="px-5 py-2 rounded-full bg-gradient-to-r from-violet-500 to-cyan-500 text-white text-sm font-semibold shadow-lg shadow-violet-500/25 hover:shadow-violet-500/40 transition-shadow"
-                >
-                  Sign Up
-                </motion.button>
               </Link>
             </div>
 

@@ -72,6 +72,7 @@ export async function POST(request: Request) {
             time: new Date().toISOString(),
             speaker: "AI",
             text: `Hello! I'm your AI interviewer today. Let's work on "${selectedProblem.title}". Here's the problem: ${selectedProblem.statement.slice(0, 300)}${selectedProblem.statement.length > 300 ? '...' : ''} Take your time to understand it, and when you're ready, walk me through your initial thoughts.`,
+            questionType: "reasoning",
           },
         ],
         status: "in_progress",

@@ -4,13 +4,13 @@ import { useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { motion } from "framer-motion";
+import Image from "next/image";
 import { 
   Zap, 
-  Mic, 
+  Mic,
   BarChart3, 
   Brain, 
   Target, 
-  Trophy,
   ChevronRight,
   Play,
   Sparkles,
@@ -180,10 +180,6 @@ export default function LandingPage() {
                 className="mt-16 flex items-center justify-center gap-8 text-sm text-muted-foreground"
               >
                 <div className="flex items-center gap-2">
-                  <Trophy className="w-4 h-4 text-amber-400" />
-                  <span>10,000+ interviews</span>
-                </div>
-                <div className="flex items-center gap-2">
                   <Zap className="w-4 h-4 text-cyan-400" />
                   <span>Real-time feedback</span>
                 </div>
@@ -240,48 +236,6 @@ export default function LandingPage() {
 
         <section className="relative py-24 z-10">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              className="text-center mb-16"
-            >
-              <h2 className="text-3xl md:text-4xl font-bold mb-4">
-                Practice like you&apos;re
-                <span className="gradient-text"> in the interview</span>
-              </h2>
-            </motion.div>
-            
-            <div className="grid md:grid-cols-3 gap-6">
-              {showcaseItems.map((showcase, index) => (
-                <motion.div
-                  key={showcase.title}
-                  initial={{ opacity: 0, y: 20 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ delay: index * 0.1 }}
-                >
-                  <GradientCard 
-                    gradientFrom={showcase.gradient.split(" ")[0]}
-                    gradientTo={showcase.gradient.split(" ")[1]}
-                    className="h-full"
-                  >
-                    <div className="aspect-video bg-background/50 rounded-lg mb-4 flex items-center justify-center">
-                      <div className="w-16 h-16 rounded-full bg-white/10 flex items-center justify-center">
-                        <Play className="w-8 h-8 text-white/70" />
-                      </div>
-                    </div>
-                    <h3 className="text-lg font-semibold mb-2">{showcase.title}</h3>
-                    <p className="text-sm text-muted-foreground">{showcase.description}</p>
-                  </GradientCard>
-                </motion.div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="relative py-24 z-10">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <GlassPanel className="text-center py-16 relative overflow-hidden">
               <div className="absolute inset-0 bg-gradient-to-r from-violet-500/10 via-transparent to-cyan-500/10" />
               <div className="relative">
@@ -309,10 +263,16 @@ export default function LandingPage() {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="flex flex-col md:flex-row items-center justify-between gap-4">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-violet-500 to-cyan-500 flex items-center justify-center">
-                  <Zap className="w-5 h-5 text-white" />
+                <div className="w-8 h-8 rounded-lg overflow-hidden">
+                  <Image 
+                    src="/logo.png" 
+                    alt="DynoMock Logo" 
+                    width={32} 
+                    height={32}
+                    className="w-full h-full object-cover"
+                  />
                 </div>
-                <span className="text-lg font-bold gradient-text">Dyno Mock</span>
+                <span className="text-lg font-bold gradient-text">DynoMock</span>
               </div>
               <div className="flex items-center gap-6 text-sm text-muted-foreground">
                 <Link href="#" className="hover:text-white transition-colors">About</Link>
@@ -321,7 +281,7 @@ export default function LandingPage() {
                 <Link href="#" className="hover:text-white transition-colors">Contact</Link>
               </div>
               <p className="text-sm text-muted-foreground">
-                © {new Date().getFullYear()} Dyno Mock. All rights reserved.
+                © {new Date().getFullYear()} DynoMock. All rights reserved.
               </p>
             </div>
           </div>
